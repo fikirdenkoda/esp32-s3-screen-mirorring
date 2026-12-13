@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32-S3 OLED & Ses Aktarıcı</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #121212;
+            color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+        .card {
+            background: #1e1e1e;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+            width: 100%;
+            max-width: 480px;
+        }
+        h2 {
+            margin: 0 0 16px 0;
+            color: #00e676;
+            text-align: center;
+            font-size: 20px;
+        }
+        .section-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: #888;
+            margin: 14px 0 8px 0;
+            border-bottom: 1px solid #2d2d2d;
+            padding-bottom: 4px;
+        }
+        .row {
+            margin-bottom: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            font-size: 13px;
+            margin-bottom: 5px;
+            color: #ccc;
+        }
+        input[type="text"], select {
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #383838;
+            background: #2a2a2a;
+            color: #fff;
+            font-size: 14px;
+        }
+        input[type="range"] {
+            accent-color: #00e676;
+            cursor: pointer;
+            width: 100%;
+        }
+        button {
+            padding: 11px 14px;
+            border: none;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s, opacity 0.2s;
+            margin-top: 6px;
+            width: 100%;
+        }
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .btn-connect { background: #2979ff; color: #fff; }
+        .btn-connect:hover:not(:disabled) { background: #1565c0; }
+        .btn-stream { background: #00e676; color: #000; }
+        .btn-stream:hover:not(:disabled) { background: #00c853; }
+        .btn-stop { background: #ff1744; color: #fff; display: none; }
+        .btn-stop:hover:not(:disabled) { background: #d50000; }
+        canvas {
+            border: 2px solid #444;
+            background: #000;
+            width: 256px;
+            height: 128px;
+            image-rendering: pixelated;
+            margin: 14px auto 8px auto;
+            display: block;
+        }
+        #status {
+            text-align: center;
+            font-size: 13px;
+            margin-top: 8px;
+            color: #ffab00;
+            word-break: break-word;
+            min-height: 20px;
+        }
+        .val-badge {
+            float: right;
+            color: #00e676;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>ESP32-S3 Ekran &amp; Ses Kontrol</h2>
+
+    <div class="section-title">Bağlantı</div>
+    <div class="row">
+        <label for="espIp">ESP32 IP Adresi:</label>
+        <input type="text" id="espIp" placeholder="Örn: 192.168.1.45">
+        <button class="btn-connect" onclick="connectWS()">1. ESP32'ye Bağlan</button>
+    </div>
+
+    <div class="section-title">Ses</div>
+    <div class="row">
+        <label for="volSlider">Ses Seviyesi: <span id="volVal" class="val-badge">%50</span></label>
+        <input type="range" id="volSlider" min="0" max="150" value="50" oninput="updateVolume(this.value)">
+    </div>
+
+    <div class="section-title">Dithering &amp; Görüntü Ayarları</div>
+    <div class="row">
+        <label for="ditherMode">Dithering Algoritması:</label>
+        <select id="ditherMode" onchange="toggleThresholdVisibility()">
+            <option value="floyd">Floyd-Steinberg (Smooth)</option>
+            <option value="bayer">Bayer Matrix 4x4 (Retro)</option>
+            <option value="threshold">Hard Threshold (B/W)</option>
+        </select>
+    </div>
+
+    <div class="row" id="thresholdRow" style="display: none;">
+        <label for="threshSlider">Hard Threshold Eşiği: <span id="threshVal" class="val-badge">128</span></label>
+        <input type="range" id="threshSlider" min="10" max="245" value="128" oninput="document.getElementById('threshVal').innerText = this.value">
+    </div>
+
+    <div class="row">
+        <label for="detailSlider">Detail Level (Detay / Keskinlik): <span id="detailVal" class="val-badge">1.0</span></label>
+        <input type="range" id="detailSlider" min="0" max="3" step="0.1" value="1.0" oninput="document.getElementById('detailVal').innerText = parseFloat(this.value).toFixed(1)">
+    </div>
+
+    <div class="row">
+        <label for="brightSlider">Brightness (Parlaklık): <span id="brightVal" class="val-badge">0</span></label>
+        <input type="range" id="brightSlider" min="-100" max="100" value="0" oninput="document.getElementById('brightVal').innerText = this.value">
+    </div>
+
+    <div class="row">
+        <label for="contrastSlider">Contrast (Kontrast): <span id="contrastVal" class="val-badge">1.0</span></label>
+        <input type="range" id="contrastSlider" min="0.2" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('contrastVal').innerText = parseFloat(this.value).toFixed(1)">
+    </div>
+
+    <button id="startBtn" class="btn-stream" onclick="startCapture()" disabled>2. Ekran &amp; Ses Paylaşımını Başlat</button>
+    <button id="stopBtn" class="btn-stop" onclick="stopCapture()">Paylaşımı Durdur</button>
+
+    <canvas id="previewCanvas" width="128" height="64"></canvas>
+    <div id="status">Durum: Bağlantı bekleniyor...</div>
+</div>
+
+<video id="hiddenVideo" style="display:none;" autoplay muted playsinline></video>
+<canvas id="workCanvas" width="128" height="64" style="display:none;"></canvas>
+
+<script>
+    const WIDTH = 128;
+    const HEIGHT = 64;
+
+    // 4x4 Bayer matrisi (0..15)
+    const BAYER_4X4 = [
+        [ 0,  8,  2, 10],
+        [12,  4, 14,  6],
+        [ 3, 11,  1,  9],
+        [15,  7, 13,  5]
+    ];
+
+    let ws = null;
+    let mediaStream = null;
+    let audioCtx = null;
+    let videoInterval = null;
+    let sentFrames = 0;
+
+    const previewCanvas = document.getElementById('previewCanvas');
+    const previewCtx = previewCanvas.getContext('2d', { willReadFrequently: true });
+    const workCanvas = document.getElementById('workCanvas');
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    const video = document.getElementById('hiddenVideo');
+    const statusDiv = document.getElementById('status');
+
+    function toggleThresholdVisibility() {
+        const mode = document.getElementById('ditherMode').value;
+        document.getElementById('thresholdRow').style.display = (mode === 'threshold') ? 'flex' : 'none';
+    }
+
+    function setStatus(text, color) {
+        statusDiv.innerText = text;
+        statusDiv.style.color = color;
+    }
+
+    function connectWS() {
+        const ip = document.getElementById('espIp').value.trim();
+        if (!ip) {
+            setStatus("Durum: Lütfen geçerli bir IP adresi girin.", "#ff1744");
+            return;
+        }
+
+        if (ws) {
+            ws.onclose = null;
+            ws.close();
+        }
+
+        document.getElementById('startBtn').disabled = true;
+        setStatus(`Durum: ws://${ip}:81 adresine bağlanılıyor...`, "#ffab00");
+
+        try {
+            ws = new WebSocket(`ws://${ip}:81`);
+            ws.binaryType = "arraybuffer";
+        } catch (e) {
+            setStatus("Durum: Geçersiz WebSocket adresi.", "#ff1744");
+            return;
+        }
+
+        ws.onopen = () => {
+            setStatus("Durum: ESP32'ye Bağlandı! (Hazır)", "#00e676");
+            document.getElementById('startBtn').disabled = false;
+            updateVolume(document.getElementById('volSlider').value);
+        };
+
+        ws.onclose = () => {
+            stopCapture(false);
+            document.getElementById('startBtn').disabled = true;
+            setStatus("Durum: Bağlantı kapandı veya kurulamadı.", "#ff1744");
+        };
+
+        ws.onerror = () => {
+            setStatus("Durum: Bağlantı hatası! IP adresini ve Wi-Fi ağını kontrol edin.", "#ff1744");
+        };
+    }
+
+    function updateVolume(val) {
+        document.getElementById('volVal').innerText = `%${val}`;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(`VOL:${val}`);
+        }
+    }
+
+    async function startCapture() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            setStatus("Durum: Önce ESP32'ye bağlanın!", "#ff1744");
+            return;
+        }
+
+        try {
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { frameRate: 15 },
+                audio: {
+                    echoCancellation: false,
+                    noiseSuppression: false,
+                    autoGainControl: false
+                }
+            });
+
+            video.srcObject = mediaStream;
+            video.play().catch(() => {});
+            await new Promise((resolve) => {
+                if (video.readyState >= 2 && video.videoWidth > 0) return resolve();
+                video.onloadedmetadata = () => {
+                    video.play().catch(() => {});
+                    resolve();
+                };
+            });
+            video.play().catch(() => {});
+
+            sentFrames = 0;
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('stopBtn').style.display = 'block';
+            setStatus("Durum: Yayınlanıyor (Kare bekleniyor...)", "#00e676");
+
+            clearInterval(videoInterval);
+            videoInterval = setInterval(processAndSendVideo, 150);
+
+            if (mediaStream.getAudioTracks().length > 0) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+                const source = audioCtx.createMediaStreamSource(mediaStream);
+                const processor = audioCtx.createScriptProcessor(1024, 1, 1);
+
+                processor.onaudioprocess = (e) => {
+                    if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 8192) return;
+
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    const packet = new Uint8Array(1 + inputData.length * 2);
+                    packet[0] = 0x02;
+                    const view = new DataView(packet.buffer);
+
+                    for (let i = 0; i < inputData.length; i++) {
+                        let s = Math.max(-1, Math.min(1, inputData[i]));
+                        view.setInt16(1 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+                    }
+                    ws.send(packet);
+                };
+
+                source.connect(processor);
+                processor.connect(audioCtx.destination);
+            }
+
+            mediaStream.getVideoTracks()[0].onended = () => stopCapture(true);
+
+        } catch (err) {
+            setStatus(`Durum: Paylaşım başlatılamadı (${err.message || err})`, "#ff1744");
+        }
+    }
+
+    function clampByte(v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+
+    function applyToneAndDetail(rgba, brightness, contrast, detail) {
+        const len = WIDTH * HEIGHT;
+        const lum = new Float32Array(len);
+
+        // Parlaklık ve kontrast uygulanmış gri tonlama
+        for (let i = 0; i < len; i++) {
+            const p = i * 4;
+            let g = rgba[p] * 0.299 + rgba[p + 1] * 0.587 + rgba[p + 2] * 0.114;
+            g = (g - 128) * contrast + 128 + brightness;
+            lum[i] = clampByte(g);
+        }
+
+        if (detail <= 0.05) {
+            return lum;
+        }
+
+        // 3x3 keskinleştirme (Detail Level)
+        const out = new Float32Array(len);
+        for (let y = 0; y < HEIGHT; y++) {
+            for (let x = 0; x < WIDTH; x++) {
+                const idx = y * WIDTH + x;
+                const center = lum[idx];
+
+                const xm = x > 0 ? x - 1 : 0;
+                const xp = x < WIDTH - 1 ? x + 1 : WIDTH - 1;
+                const ym = y > 0 ? y - 1 : 0;
+                const yp = y < HEIGHT - 1 ? y + 1 : HEIGHT - 1;
+
+                const neighbors =
+                    lum[ym * WIDTH + x] +
+                    lum[yp * WIDTH + x] +
+                    lum[y * WIDTH + xm] +
+                    lum[y * WIDTH + xp];
+
+                const sharp = center + detail * (4 * center - neighbors);
+                out[idx] = clampByte(sharp);
+            }
+        }
+        return out;
+    }
+
+    function ditherToMono(grayArr, mode, threshold) {
+        const mono = new Uint8Array(WIDTH * HEIGHT);
+        const buf = new Float32Array(grayArr);
+
+        if (mode === 'threshold') {
+            for (let i = 0; i < buf.length; i++) {
+                mono[i] = buf[i] >= threshold ? 1 : 0;
+            }
+        } else if (mode === 'bayer') {
+            for (let y = 0; y < HEIGHT; y++) {
+                for (let x = 0; x < WIDTH; x++) {
+                    const idx = y * WIDTH + x;
+                    const bayerVal = ((BAYER_4X4[y & 3][x & 3] + 0.5) / 16) * 255;
+                    mono[idx] = buf[idx] > bayerVal ? 1 : 0;
+                }
+            }
+        } else {
+            // Floyd-Steinberg
+            for (let y = 0; y < HEIGHT; y++) {
+                for (let x = 0; x < WIDTH; x++) {
+                    const idx = y * WIDTH + x;
+                    const oldVal = buf[idx];
+                    const newVal = oldVal >= 128 ? 255 : 0;
+                    mono[idx] = newVal > 0 ? 1 : 0;
+                    const err = oldVal - newVal;
+
+                    if (x + 1 < WIDTH) {
+                        buf[idx + 1] += err * (7 / 16);
+                    }
+                    if (y + 1 < HEIGHT) {
+                        if (x - 1 >= 0) {
+                            buf[(y + 1) * WIDTH + (x - 1)] += err * (3 / 16);
+                        }
+                        buf[(y + 1) * WIDTH + x] += err * (5 / 16);
+                        if (x + 1 < WIDTH) {
+                            buf[(y + 1) * WIDTH + (x + 1)] += err * (1 / 16);
+                        }
+                    }
+                }
+            }
+        }
+
+        return mono;
+    }
+
+    function processAndSendVideo() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            stopCapture(false);
+            return;
+        }
+        if (video.readyState < 2 || video.ended) return;
+        if (video.paused) {
+            video.play().catch(() => {});
+            return;
+        }
+
+        workCtx.clearRect(0, 0, WIDTH, HEIGHT);
+        workCtx.drawImage(video, 0, 0, WIDTH, HEIGHT);
+        const rawData = workCtx.getImageData(0, 0, WIDTH, HEIGHT).data;
+
+        const mode = document.getElementById('ditherMode').value;
+        const threshold = parseInt(document.getElementById('threshSlider').value, 10);
+        const detail = parseFloat(document.getElementById('detailSlider').value);
+        const brightness = parseInt(document.getElementById('brightSlider').value, 10);
+        const contrast = parseFloat(document.getElementById('contrastSlider').value);
+
+        const toned = applyToneAndDetail(rawData, brightness, contrast, detail);
+        const mono = ditherToMono(toned, mode, threshold);
+
+        const outImg = previewCtx.createImageData(WIDTH, HEIGHT);
+        const outPixels = outImg.data;
+        const packet = new Uint8Array(1 + 1024);
+        packet[0] = 0x01;
+
+        for (let y = 0; y < HEIGHT; y++) {
+            for (let x = 0; x < WIDTH; x++) {
+                const idx = y * WIDTH + x;
+                const isWhite = mono[idx] === 1;
+
+                const p = idx * 4;
+                const c = isWhite ? 255 : 0;
+                outPixels[p] = c;
+                outPixels[p + 1] = c;
+                outPixels[p + 2] = c;
+                outPixels[p + 3] = 255;
+
+                if (isWhite) {
+                    const byteIndex = 1 + (y * 16) + (x >> 3);
+                    packet[byteIndex] |= (1 << (x & 7));
+                }
+            }
+        }
+
+        previewCtx.putImageData(outImg, 0, 0);
+
+        if (ws.bufferedAmount < 65536) {
+            ws.send(packet);
+            sentFrames += 1;
+            setStatus(`Durum: Yayınlanıyor (${sentFrames} kare gönderildi)`, "#00e676");
+        }
+    }
+
+    function stopCapture(keepConnectedMsg = true) {
+        clearInterval(videoInterval);
+        videoInterval = null;
+
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(track => track.stop());
+            mediaStream = null;
+        }
+        if (audioCtx) {
+            audioCtx.close().catch(() => {});
+            audioCtx = null;
+        }
+
+        document.getElementById('startBtn').style.display = 'block';
+        document.getElementById('stopBtn').style.display = 'none';
+
+        if (keepConnectedMsg && ws && ws.readyState === WebSocket.OPEN) {
+            setStatus("Durum: ESP32'ye Bağlandı! (Hazır)", "#00e676");
+        }
+    }
+</script>
+
+</body>
+</html>
